@@ -1,0 +1,900 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#16a34a">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌱</text></svg>">
+<title>Habit Garden — Demo</title>
+<!-- DEMO BUILD: this copy replaces the server API with a localStorage-backed
+     shim (demo-api.js). It runs entirely in your browser — no backend, no
+     account, and it never touches anyone's real data. Loaded first so it can
+     override window.fetch before the app makes any request. -->
+<script src="demo-api.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.13.5/dist/cdn.min.js"></script>
+<style>
+  /* Themes copied from wav-garden, mapped onto Habit Garden's variable names.
+     Forest is the default (:root); the rest activate via [data-theme]. */
+  :root {
+    --bg: #091209;
+    --card: #0f1a10;
+    --ink: #dff0e5;
+    --muted: #7aaa88;
+    --line: #1f3324;
+    --accent: #22c55e;
+    --accent-soft: rgba(34,197,94,0.2);
+    --danger: #f87171;
+    --shadow: 0 1px 3px rgba(0,0,0,.4), 0 1px 2px rgba(0,0,0,.3);
+    --radius: 14px;
+  }
+
+  [data-theme="amber"] {
+    --bg: #0f0a02;
+    --card: #181005;
+    --ink: #fef3c7;
+    --muted: #b97d2e;
+    --line: #3d2a08;
+    --accent: #f59e0b;
+    --accent-soft: rgba(245,158,11,0.2);
+    --danger: #f87171;
+  }
+
+  [data-theme="ocean"] {
+    --bg: #020d12;
+    --card: #05141a;
+    --ink: #ccfbf1;
+    --muted: #4aa39a;
+    --line: #0d3040;
+    --accent: #2dd4bf;
+    --accent-soft: rgba(45,212,191,0.2);
+    --danger: #f87171;
+  }
+
+  [data-theme="dusk"] {
+    --bg: #080612;
+    --card: #0e0c1e;
+    --ink: #ede9fe;
+    --muted: #9f86e8;
+    --line: #251f48;
+    --accent: #a78bfa;
+    --accent-soft: rgba(167,139,250,0.2);
+    --danger: #f87171;
+  }
+
+  [data-theme="rust"] {
+    --bg: #120608;
+    --card: #1c080c;
+    --ink: #ffe4e6;
+    --muted: #d24a63;
+    --line: #4a1520;
+    --accent: #f43f5e;
+    --accent-soft: rgba(244,63,94,0.2);
+    --danger: #f87171;
+  }
+
+  [data-theme="light"] {
+    --bg: #f5f9f6;
+    --card: #ffffff;
+    --ink: #0d1f13;
+    --muted: #2d5038;
+    --line: #c5d9cc;
+    --accent: #16a34a;
+    --accent-soft: rgba(22,163,74,0.2);
+    --danger: #dc2626;
+    --shadow: 0 1px 3px rgba(0,0,0,.06), 0 1px 2px rgba(0,0,0,.04);
+  }
+
+  [data-theme="dark"] {
+    --bg: #0a0a0a;
+    --card: #151515;
+    --ink: #f2f2f2;
+    --muted: #9a9a9a;
+    --line: #2e2e2e;
+    --accent: #22c55e;
+    --accent-soft: rgba(34,197,94,0.25);
+    --danger: #f87171;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg); color: var(--ink);
+    font-size: 16px; line-height: 1.4;
+    padding-bottom: calc(72px + env(safe-area-inset-bottom));
+  }
+  [x-cloak] { display: none !important; }
+
+  header {
+    position: sticky; top: 0; z-index: 20;
+    background: var(--card); border-bottom: 1px solid var(--line);
+    padding: 12px 16px calc(12px); padding-top: calc(12px + env(safe-area-inset-top));
+  }
+  .app-title { font-size: 15px; font-weight: 700; color: var(--accent); letter-spacing: .3px; }
+
+  main { padding: 16px; max-width: 720px; margin: 0 auto; }
+
+  /* ---- Date navigator ---- */
+  .datenav { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+  .datenav .arrow {
+    width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--line);
+    background: var(--card); font-size: 22px; color: var(--ink);
+    display: flex; align-items: center; justify-content: center; flex: 0 0 auto;
+  }
+  .datenav .arrow:disabled { opacity: .35; }
+  .datenav .label { flex: 1; text-align: center; }
+  .datenav .label .dow { font-size: 13px; color: var(--muted); }
+  .datenav .label .full { font-size: 18px; font-weight: 600; }
+  .datenav .label input[type=date] { border: none; background: transparent; font: inherit; color: var(--accent); text-align: center; }
+  .today-btn { font-size: 12px; color: var(--accent); background: var(--accent-soft); border: none; padding: 4px 10px; border-radius: 999px; margin-top: 4px; }
+
+  /* ---- Cards & habit rows ---- */
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); margin-bottom: 14px; overflow: hidden; }
+  .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); margin: 0; padding: 14px 16px 6px; }
+
+  .habit { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--line); }
+  .habit:first-of-type { border-top: none; }
+  .habit.bool { cursor: pointer; user-select: none; -webkit-user-select: none; }
+  .habit .name { flex: 1; min-width: 0; font-size: 16px; line-height: 1.25; }
+  .habit .name .hname { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .habit .unit { display: block; color: var(--muted); font-size: 13px; }
+
+  /* boolean toggle */
+  .toggle {
+    width: 56px; height: 40px; border-radius: 12px; border: 2px solid var(--line);
+    background: var(--card); display: flex; align-items: center; justify-content: center;
+    font-size: 20px; color: transparent; transition: all .12s; flex: 0 0 auto;
+  }
+  .toggle.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+  /* streak chip: fire emoji + count, shown whenever streak > 0 */
+  .streak-chip { display: flex; align-items: center; gap: 3px; flex: 0 0 auto; font-size: 13px; font-weight: 700; color: var(--muted); line-height: 1; }
+  .streak-chip .fire-ico { font-size: 17px; }
+
+  /* numeric stepper */
+  .stepper { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+  .stepper button {
+    width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--line);
+    background: var(--card); font-size: 22px; color: var(--accent); line-height: 1; flex: 0 0 auto;
+  }
+  /* selector kept more specific than the global input[type=number] rule below so the fixed width wins */
+  .habit .stepper input {
+    width: 60px; height: 40px; text-align: center; font-size: 17px; padding: 0; flex: 0 0 auto;
+    border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink);
+  }
+
+  textarea.note {
+    width: 100%; min-height: 80px; border: 1px solid var(--line); border-radius: 10px;
+    padding: 12px; font: inherit; resize: vertical; background: var(--card); color: var(--ink);
+  }
+
+  /* ---- Buttons / forms ---- */
+  button { cursor: pointer; font-family: inherit; }
+  .btn { background: var(--accent); color: #fff; border: none; border-radius: 10px; padding: 11px 16px; font-size: 15px; font-weight: 600; }
+  .btn.secondary { background: var(--card); color: var(--ink); border: 1px solid var(--line); }
+  .btn.ghost { background: transparent; color: var(--accent); border: none; padding: 8px; }
+  .btn.danger { color: var(--danger); }
+  input[type=text], input[type=number], select {
+    font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px;
+    background: var(--card); color: var(--ink); width: 100%;
+  }
+  label.field { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4px; }
+  .row { display: flex; gap: 10px; align-items: center; }
+  .row > * { flex: 1; }
+  .row > .shrink { flex: 0 0 auto; }
+
+  /* ---- History grid ---- */
+  .grid-wrap { overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); -webkit-overflow-scrolling: touch; }
+  table.grid { border-collapse: collapse; font-size: 13px; }
+  table.grid th, table.grid td { border-bottom: 1px solid var(--line); border-right: 1px solid var(--line); padding: 0; text-align: center; white-space: nowrap; }
+  table.grid thead th { position: sticky; top: 0; background: var(--card); z-index: 3; height: 96px; vertical-align: bottom; padding-bottom: 6px; }
+  table.grid thead th .vtext { writing-mode: vertical-rl; transform: rotate(180deg); margin: 0 auto; font-weight: 600; max-height: 84px; overflow: hidden; }
+  table.grid th.datecol, table.grid td.datecol { position: sticky; left: 0; background: var(--card); z-index: 2; text-align: left; padding: 6px 10px; min-width: 86px; font-weight: 600; }
+  table.grid thead th.datecol { z-index: 4; }
+  table.grid td.cell { min-width: 40px; height: 40px; }
+  table.grid td.cell.bool.on { background: var(--accent); color: #fff; }
+  table.grid td.cell.num input { width: 52px; height: 38px; border: none; background: transparent; text-align: center; font: inherit; color: var(--ink); }
+  table.grid td.notecell { text-align: left; min-width: 140px; }
+  table.grid td.notecell input { width: 100%; border: none; background: transparent; font: inherit; padding: 4px 8px; color: var(--muted); }
+
+  /* ---- Insights ---- */
+  .stat-row { display: flex; gap: 10px; flex-wrap: wrap; }
+  .stat { flex: 1; min-width: 90px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; text-align: center; }
+  .stat .v { font-size: 22px; font-weight: 700; }
+  .stat .v.accent { color: var(--accent); }
+  .stat .k { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 12px; }
+  .chip { padding: 7px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); font-size: 13px; }
+  .chip.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .chart-box { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; margin-bottom: 14px; }
+
+  /* ---- Manage ---- */
+  .manage-row { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); }
+  .manage-row:first-of-type { border-top: none; }
+  .manage-row .grab { display: flex; flex-direction: column; gap: 2px; }
+  .manage-row .grab button { width: 30px; height: 24px; padding: 0; font-size: 13px; }
+  .manage-row.archived { opacity: .55; }
+  .pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); }
+  .pill.num { background: #e0f2fe; color: #0369a1; }
+
+  /* ---- Neglected ---- */
+  .days-badge { flex: 0 0 auto; font-size: 14px; font-weight: 700; color: var(--danger); border: 1px solid var(--line); padding: 5px 11px; border-radius: 999px; min-width: 48px; text-align: center; }
+  .days-badge.never { font-size: 12px; text-transform: uppercase; letter-spacing: .4px; }
+
+  .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(84px + env(safe-area-inset-bottom)); background: var(--ink); color: #fff; padding: 8px 16px; border-radius: 999px; font-size: 13px; opacity: 0; transition: opacity .2s; z-index: 50; pointer-events: none; }
+  .toast.show { opacity: .92; }
+
+  /* ---- Bottom nav ---- */
+  nav.tabs {
+    position: fixed; bottom: 0; left: 0; right: 0; z-index: 30;
+    background: var(--card); border-top: 1px solid var(--line);
+    display: flex; padding-bottom: env(safe-area-inset-bottom);
+  }
+  nav.tabs button {
+    flex: 1; background: none; border: none; padding: 10px 4px 8px;
+    color: var(--muted); font-size: 11px; display: flex; flex-direction: column; align-items: center; gap: 3px;
+  }
+  nav.tabs button .ico { font-size: 21px; line-height: 1; position: relative; }
+  nav.tabs button.active { color: var(--accent); }
+  .tab-badge {
+    position: absolute; top: -6px; right: -11px;
+    min-width: 17px; height: 17px; padding: 0 4px; box-sizing: border-box;
+    border-radius: 999px; background: var(--danger); color: #fff;
+    font-size: 10px; font-weight: 700; line-height: 17px; text-align: center;
+  }
+  .muted { color: var(--muted); }
+  .center { text-align: center; }
+  .spacer { height: 8px; }
+</style>
+<script>
+  /* Apply saved theme before paint to avoid a flash of the default theme. */
+  (function () {
+    var t = localStorage.getItem('habit-garden-theme');
+    if (t && t !== 'forest') document.documentElement.dataset.theme = t;
+  })();
+</script>
+</head>
+<body x-data="app()" x-init="init()" x-cloak>
+
+<header>
+  <div class="app-title">🌱 HABIT GARDEN</div>
+
+  <!-- Date navigator only on the Today tab -->
+  <template x-if="tab === 'today'">
+    <div class="datenav">
+      <button class="arrow" @click="shiftDay(-1)">‹</button>
+      <div class="label">
+        <div class="dow" x-text="dowLabel(day)"></div>
+        <input type="date" :value="day" :max="todayStr" @change="goToDay($event.target.value)">
+        <div><button class="today-btn" x-show="day !== todayStr" @click="goToDay(todayStr)">Jump to today</button></div>
+      </div>
+      <button class="arrow" @click="shiftDay(1)" :disabled="day >= todayStr">›</button>
+    </div>
+  </template>
+</header>
+
+<main>
+  <!-- ============ TODAY ============ -->
+  <section x-show="tab === 'today'">
+    <div class="card">
+      <h2>Habits</h2>
+      <template x-for="h in activeHabits" :key="h.id">
+        <div class="habit" :class="{ bool: h.type === 'boolean' }"
+             @click="h.type === 'boolean' && toggleBool(h)">
+          <div class="name">
+            <span class="hname" x-text="h.name"></span>
+            <template x-if="h.unit"><span class="unit" x-text="'(' + h.unit + ')'"></span></template>
+          </div>
+
+          <template x-if="(streaks[h.id] || 0) > 0">
+            <div class="streak-chip">
+              <template x-if="isOnFire(h.id)"><span class="fire-ico">🔥</span></template>
+              <span x-text="streaks[h.id]"></span>
+            </div>
+          </template>
+
+          <!-- boolean -->
+          <template x-if="h.type === 'boolean'">
+            <button class="toggle" :class="{ on: isOn(h.id) }" tabindex="-1">✓</button>
+          </template>
+
+          <!-- numeric -->
+          <template x-if="h.type === 'numeric'">
+            <div class="stepper">
+              <button @click="bump(h, -1)">−</button>
+              <input type="number" inputmode="decimal" :value="dispVal(h.id)"
+                     @input="onNumInput(h, $event.target.value)">
+              <button @click="bump(h, 1)">+</button>
+            </div>
+          </template>
+        </div>
+      </template>
+      <template x-if="activeHabits.length === 0">
+        <div class="habit muted">No habits yet — add some in Manage.</div>
+      </template>
+    </div>
+
+    <div class="card" style="padding: 14px 16px;">
+      <h2 style="padding:0 0 8px;">Note for the day</h2>
+      <textarea class="note" placeholder="Anything worth remembering about today…"
+                :value="note" @input="onNoteInput($event.target.value)"></textarea>
+    </div>
+  </section>
+
+  <!-- ============ HISTORY ============ -->
+  <section x-show="tab === 'history'">
+    <div class="card" style="padding: 14px 16px;">
+      <div class="row">
+        <div>
+          <label class="field">From</label>
+          <input type="date" :max="todayStr" x-model="hist.start" @change="loadHistory()">
+        </div>
+        <div>
+          <label class="field">To</label>
+          <input type="date" :max="todayStr" x-model="hist.end" @change="loadHistory()">
+        </div>
+      </div>
+      <div class="chips" style="margin-top:10px;">
+        <button class="chip" @click="histRange(7)">7d</button>
+        <button class="chip" @click="histRange(14)">14d</button>
+        <button class="chip" @click="histRange(30)">30d</button>
+        <button class="chip" @click="histRange(90)">90d</button>
+      </div>
+    </div>
+
+    <div class="grid-wrap">
+      <table class="grid">
+        <thead>
+          <tr>
+            <th class="datecol">Date</th>
+            <template x-for="h in activeHabits" :key="h.id">
+              <th><div class="vtext" x-text="h.name"></div></th>
+            </template>
+            <th><div class="vtext">Note</div></th>
+          </tr>
+        </thead>
+        <tbody>
+          <template x-for="d in histDates" :key="d">
+            <tr>
+              <td class="datecol" x-text="shortDate(d)"></td>
+              <template x-for="h in activeHabits" :key="h.id">
+                <td class="cell"
+                    :class="{ bool: h.type==='boolean', num: h.type==='numeric', on: h.type==='boolean' && histVal(d,h.id)==1 }"
+                    @click="h.type==='boolean' && toggleHistBool(d,h)">
+                  <template x-if="h.type==='boolean'">
+                    <span x-text="histVal(d,h.id)==1 ? '✓' : ''"></span>
+                  </template>
+                  <template x-if="h.type==='numeric'">
+                    <input type="number" inputmode="decimal" :value="histVal(d,h.id)"
+                           @input="onHistNum(d,h,$event.target.value)" @click.stop>
+                  </template>
+                </td>
+              </template>
+              <td class="notecell">
+                <input type="text" :value="hist.notes[d] || ''" placeholder="—"
+                       @input="onHistNote(d,$event.target.value)">
+              </td>
+            </tr>
+          </template>
+        </tbody>
+      </table>
+    </div>
+    <div class="spacer"></div>
+    <p class="muted center" style="font-size:13px;">Tap a box to toggle, or type a number. Edits save automatically.</p>
+  </section>
+
+  <!-- ============ INSIGHTS ============ -->
+  <section x-show="tab === 'insights'">
+    <div class="card" style="padding: 14px 16px;">
+      <label class="field">Habit</label>
+      <select x-model.number="ins.habitId" @change="loadInsights()">
+        <template x-for="h in allHabits" :key="h.id">
+          <option :value="h.id" x-text="h.name + (h.archived ? ' (archived)' : '')"></option>
+        </template>
+      </select>
+
+      <div class="chips" style="margin-top:12px;">
+        <template x-for="r in [['7d',7],['30d',30],['90d',90],['1y',365]]" :key="r[1]">
+          <button class="chip" :class="{active: ins.days === r[1]}" @click="insRange(r[1])" x-text="r[0]"></button>
+        </template>
+      </div>
+
+      <!-- compare (numeric only) -->
+      <template x-if="ins.kind === 'numeric'">
+        <div>
+          <label class="field">Compare with (optional)</label>
+          <select x-model.number="ins.compareId" @change="loadInsights()">
+            <option :value="0">— none —</option>
+            <template x-for="h in numericHabits" :key="h.id">
+              <template x-if="h.id !== ins.habitId">
+                <option :value="h.id" x-text="h.name"></option>
+              </template>
+            </template>
+          </select>
+        </div>
+      </template>
+    </div>
+
+    <!-- numeric summary -->
+    <template x-if="ins.kind === 'numeric' && ins.summary">
+      <div class="stat-row" style="margin-bottom:14px;">
+        <div class="stat"><div class="v accent" x-text="fmt(ins.summary.average)"></div><div class="k">avg</div></div>
+        <div class="stat"><div class="v" x-text="fmt(ins.summary.max)"></div><div class="k">max</div></div>
+        <div class="stat"><div class="v" x-text="fmt(ins.summary.total)"></div><div class="k">total</div></div>
+        <div class="stat"><div class="v" x-text="ins.summary.count"></div><div class="k">days logged</div></div>
+      </div>
+    </template>
+
+    <!-- boolean summary -->
+    <template x-if="ins.kind === 'boolean' && ins.summary">
+      <div class="stat-row" style="margin-bottom:14px;">
+        <div class="stat"><div class="v accent" x-text="ins.summary.rate + '%'"></div><div class="k">completion</div></div>
+        <div class="stat"><div class="v" x-text="ins.summary.done + '/' + ins.summary.total_days"></div><div class="k">days done</div></div>
+        <div class="stat"><div class="v" x-text="ins.summary.current"></div><div class="k">current streak</div></div>
+        <div class="stat"><div class="v" x-text="ins.summary.best"></div><div class="k">best streak</div></div>
+      </div>
+    </template>
+
+    <div class="chart-box">
+      <canvas id="chart" height="260"></canvas>
+    </div>
+    <p class="muted center" x-show="ins.kind==='boolean'" style="font-size:13px;"
+       x-text="'Completion per ' + ins.granularity"></p>
+  </section>
+
+  <!-- ============ NEGLECTED ============ -->
+  <section x-show="tab === 'neglected'">
+    <div class="card" style="padding: 14px 16px;">
+      <h2 style="padding:0 0 6px;">Neglected habits</h2>
+      <p class="muted" style="font-size:13px;margin:0;">
+        Active habits not done within the last
+        <span x-text="settings.neglect_threshold_days"></span>
+        <span x-text="settings.neglect_threshold_days == 1 ? 'day' : 'days'"></span>,
+        most neglected first. Change the threshold in Manage → Settings.
+      </p>
+    </div>
+
+    <div class="card">
+      <template x-for="n in neglected" :key="n.habit.id">
+        <div class="habit">
+          <div class="name">
+            <span class="hname" x-text="n.habit.name"></span>
+            <span class="unit" x-text="neglectLabel(n)"></span>
+          </div>
+          <div class="days-badge" :class="{ never: n.days_since === null }"
+               x-text="n.days_since === null ? 'never' : n.days_since + 'd'"></div>
+        </div>
+      </template>
+      <template x-if="neglected.length === 0">
+        <div class="habit muted">Nothing neglected — every habit's been tended recently. 🌿</div>
+      </template>
+    </div>
+  </section>
+
+  <!-- ============ MANAGE ============ -->
+  <section x-show="tab === 'manage'">
+    <div class="card">
+      <h2>Add a habit</h2>
+      <div style="padding: 4px 16px 16px;">
+        <label class="field">Name</label>
+        <input type="text" x-model="form.name" placeholder="e.g. Meditate">
+        <div class="row" style="margin-top:8px;">
+          <div>
+            <label class="field">Type</label>
+            <select x-model="form.type">
+              <option value="boolean">Yes / No</option>
+              <option value="numeric">Number</option>
+            </select>
+          </div>
+          <template x-if="form.type === 'numeric'">
+            <div>
+              <label class="field">Unit</label>
+              <input type="text" x-model="form.unit" placeholder="reps, steps…">
+            </div>
+          </template>
+          <template x-if="form.type === 'numeric'">
+            <div class="shrink" style="width:90px;">
+              <label class="field">Step</label>
+              <input type="number" x-model.number="form.step" placeholder="1">
+            </div>
+          </template>
+        </div>
+        <div class="spacer"></div>
+        <button class="btn" @click="addHabit()">Add habit</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Settings</h2>
+      <div style="padding: 4px 16px 16px;">
+        <label class="field">Theme</label>
+        <select x-model="theme" @change="applyTheme(theme)">
+          <option value="light">☀️ Sun</option>
+          <option value="dark">🌑 Moon</option>
+          <option value="forest">🌿 Forest</option>
+          <option value="amber">🍂 Amber</option>
+          <option value="ocean">🌊 Ocean</option>
+          <option value="dusk">🌌 Dusk</option>
+          <option value="rust">🌹 Rust</option>
+        </select>
+
+        <label class="field">Neglect threshold (days)</label>
+        <input type="number" min="1" inputmode="numeric"
+               x-model.number="settings.neglect_threshold_days" @change="saveSettings()">
+        <p class="muted" style="font-size:12px;margin:6px 0 0;">
+          Habits not done within this many days show up in the Neglected tab.
+        </p>
+
+        <label class="field" style="margin-top:16px;">Fire streak threshold (days)</label>
+        <input type="number" min="1" inputmode="numeric"
+               x-model.number="settings.fire_threshold_days" @change="saveSettings()">
+        <p class="muted" style="font-size:12px;margin:6px 0 0;">
+          Habits done for this many consecutive days show a 🔥 fire effect in Today.
+        </p>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Habits <span class="muted" style="text-transform:none;letter-spacing:0;">— drag order with ▲▼</span></h2>
+      <template x-for="(h, idx) in manageList" :key="h.id">
+        <div class="manage-row" :class="{ archived: h.archived }">
+          <div class="grab">
+            <button class="btn secondary" @click="move(idx,-1)" :disabled="idx===0">▲</button>
+            <button class="btn secondary" @click="move(idx,1)" :disabled="idx===manageList.length-1">▼</button>
+          </div>
+          <div style="flex:1;">
+            <template x-if="editId !== h.id">
+              <div>
+                <div style="font-weight:600;" x-text="h.name"></div>
+                <span class="pill" :class="{num: h.type==='numeric'}" x-text="h.type==='numeric' ? ('number · ' + (h.unit||'') + ' · ±' + fmt(h.step)) : 'yes/no'"></span>
+              </div>
+            </template>
+            <template x-if="editId === h.id">
+              <div>
+                <input type="text" x-model="edit.name">
+                <template x-if="h.type==='numeric'">
+                  <div class="row" style="margin-top:6px;">
+                    <input type="text" x-model="edit.unit" placeholder="unit">
+                    <input type="number" class="shrink" style="width:80px;" x-model.number="edit.step" placeholder="step">
+                  </div>
+                </template>
+              </div>
+            </template>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:4px;">
+            <template x-if="editId !== h.id">
+              <button class="btn ghost" @click="startEdit(h)">Edit</button>
+            </template>
+            <template x-if="editId === h.id">
+              <button class="btn ghost" @click="saveEdit(h)">Save</button>
+            </template>
+            <button class="btn ghost" :class="{danger: !h.archived}" @click="toggleArchive(h)"
+                    x-text="h.archived ? 'Unarchive' : 'Archive'"></button>
+          </div>
+        </div>
+      </template>
+    </div>
+
+    <button class="btn secondary" style="width:100%;" @click="exportCsv()">⬇︎ Export all data (CSV)</button>
+    <div class="spacer"></div>
+    <label class="row" style="justify-content:center;font-size:14px;">
+      <input type="checkbox" class="shrink" style="width:auto;" x-model="showArchived" @change="loadHabits()">
+      <span class="shrink">Show archived habits</span>
+    </label>
+  </section>
+</main>
+
+<div class="toast" :class="{ show: toastMsg }" x-text="toastMsg"></div>
+
+<nav class="tabs">
+  <button :class="{active: tab==='today'}" @click="switchTab('today')"><span class="ico">✅</span>Today</button>
+  <button :class="{active: tab==='history'}" @click="switchTab('history')"><span class="ico">📅</span>History</button>
+  <button :class="{active: tab==='insights'}" @click="switchTab('insights')"><span class="ico">📈</span>Insights</button>
+  <template x-if="neglected.length > 0">
+    <button :class="{active: tab==='neglected'}" @click="switchTab('neglected')">
+      <span class="ico">🥀<span class="tab-badge" x-text="neglected.length"></span></span>Neglected
+    </button>
+  </template>
+  <button :class="{active: tab==='manage'}" @click="switchTab('manage')"><span class="ico">⚙️</span>Manage</button>
+</nav>
+
+<script>
+function app() {
+  return {
+    tab: 'today',
+    theme: localStorage.getItem('habit-garden-theme') || 'forest',
+    todayStr: new Date().toLocaleDateString('en-CA'),  // YYYY-MM-DD local
+    day: new Date().toLocaleDateString('en-CA'),
+    allHabits: [],
+    entries: {},      // habitId -> value for current day
+    note: '',
+    toastMsg: '',
+    _timers: {},
+
+    // history state
+    hist: { start: '', end: '', grid: {}, notes: {} },
+    histDates: [],
+
+    // insights state
+    ins: { habitId: null, compareId: 0, days: 30, kind: null, summary: null },
+    chart: null,
+
+    // neglected state
+    neglected: [],
+
+    // streaks state (habitId -> current streak count)
+    streaks: {},
+
+    // settings state
+    settings: { neglect_threshold_days: 7, fire_threshold_days: 7 },
+
+    // manage state
+    showArchived: false,
+    manageList: [],
+    form: { name: '', type: 'boolean', unit: '', step: 1 },
+    editId: null,
+    edit: { name: '', unit: '', step: 1 },
+
+    get activeHabits() { return this.allHabits.filter(h => !h.archived); },
+    get numericHabits() { return this.allHabits.filter(h => h.type === 'numeric'); },
+
+    async init() {
+      this.applyTheme(this.theme);
+      await this.loadSettings();
+      await this.loadHabits();
+      await this.loadDay();
+      this.loadNeglected();  // populate the tab badge up front
+      this.loadStreaks();
+    },
+
+    // ---- tab switching (always reset scroll to the top) ----
+    switchTab(name) {
+      this.tab = name;
+      window.scrollTo(0, 0);
+      if (name === 'history') this.loadHistory();
+      else if (name === 'insights') this.openInsights();
+      else if (name === 'neglected') this.loadNeglected();
+      else if (name === 'manage') this.loadHabits();
+    },
+
+    // ---- theme ----
+    applyTheme(name) {
+      const THEMES = ['forest', 'amber', 'ocean', 'dusk', 'rust', 'light', 'dark'];
+      if (!THEMES.includes(name)) name = 'forest';
+      this.theme = name;
+      if (name === 'forest') delete document.documentElement.dataset.theme;
+      else document.documentElement.dataset.theme = name;
+      localStorage.setItem('habit-garden-theme', name);
+      const meta = document.querySelector('meta[name=theme-color]');
+      if (meta) meta.setAttribute('content', getComputedStyle(document.documentElement).getPropertyValue('--bg').trim());
+    },
+
+    // ---- helpers ----
+    async api(method, url, body) {
+      const opts = { method, headers: {} };
+      if (body !== undefined) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
+      const res = await fetch(url, opts);
+      if (!res.ok) { this.toast('Error: ' + res.status); throw new Error(res.status); }
+      const ct = res.headers.get('content-type') || '';
+      return ct.includes('json') ? res.json() : res.text();
+    },
+    toast(msg) { this.toastMsg = msg; clearTimeout(this._timers.toast); this._timers.toast = setTimeout(() => this.toastMsg = '', 1400); },
+    debounce(key, fn, ms = 600) { clearTimeout(this._timers[key]); this._timers[key] = setTimeout(fn, ms); },
+    fmt(v) { return (v === null || v === undefined) ? '–' : (Math.round(v * 100) / 100); },
+    dowLabel(d) { return new Date(d + 'T00:00').toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }); },
+    shortDate(d) { return new Date(d + 'T00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'numeric', day: 'numeric' }); },
+
+    // ---- habits ----
+    async loadHabits() {
+      this.allHabits = await this.api('GET', '/api/habits?include_archived=true');
+      this.manageList = this.showArchived ? [...this.allHabits] : this.allHabits.filter(h => !h.archived);
+      if (this.ins.habitId === null && this.allHabits.length) this.ins.habitId = this.activeHabits[0]?.id ?? this.allHabits[0].id;
+    },
+
+    // ---- TODAY ----
+    async loadDay() {
+      const data = await this.api('GET', '/api/day/' + this.day);
+      this.entries = data.entries || {};
+      this.note = data.note || '';
+    },
+    shiftDay(delta) {
+      const d = new Date(this.day + 'T00:00'); d.setDate(d.getDate() + delta);
+      const s = d.toLocaleDateString('en-CA');
+      if (s > this.todayStr) return;
+      this.goToDay(s);
+    },
+    goToDay(s) { this.day = s; this.loadDay(); },
+    isOn(id) { return this.entries[id] == 1; },
+    dispVal(id) { const v = this.entries[id]; return (v === undefined || v === null) ? '' : v; },
+    async toggleBool(h) {
+      const on = !this.isOn(h.id);
+      if (on) this.entries[h.id] = 1; else delete this.entries[h.id];
+      await this.saveEntry(h.id, on ? 1 : null);
+    },
+    bump(h, dir) {
+      const cur = parseFloat(this.entries[h.id]);
+      let v = (isNaN(cur) ? 0 : cur) + dir * (h.step || 1);
+      if (v < 0) v = 0;
+      v = Math.round(v * 100) / 100;
+      this.entries[h.id] = v;
+      this.debounce('num' + h.id, () => this.saveEntry(h.id, v), 400);
+    },
+    onNumInput(h, raw) {
+      if (raw === '' || raw === null) { this.entries[h.id] = ''; this.debounce('num' + h.id, () => this.saveEntry(h.id, null), 700); return; }
+      const v = parseFloat(raw); if (isNaN(v)) return;
+      this.entries[h.id] = v;
+      this.debounce('num' + h.id, () => this.saveEntry(h.id, v), 700);
+    },
+    async saveEntry(habitId, value) {
+      await this.api('PUT', '/api/entries', { habit_id: habitId, date: this.day, value });
+      this.toast('Saved');
+      this.loadNeglected();  // keep the tab badge in sync
+      this.loadStreaks();
+    },
+    onNoteInput(v) { this.note = v; this.debounce('note', () => this.api('PUT', '/api/notes', { date: this.day, note: v }).then(() => this.toast('Saved')), 800); },
+
+    // ---- HISTORY ----
+    histRange(days) {
+      const end = new Date(); const start = new Date(); start.setDate(start.getDate() - (days - 1));
+      this.hist.end = end.toLocaleDateString('en-CA');
+      this.hist.start = start.toLocaleDateString('en-CA');
+      this.loadHistory();
+    },
+    async loadHistory() {
+      if (!this.hist.start || !this.hist.end) this.histRange(14);
+      const data = await this.api('GET', `/api/history?start=${this.hist.start}&end=${this.hist.end}`);
+      this.hist.grid = data.grid || {}; this.hist.notes = data.notes || {};
+      // build descending list of dates
+      const dates = []; const s = new Date(this.hist.start + 'T00:00'), e = new Date(this.hist.end + 'T00:00');
+      for (let d = new Date(e); d >= s; d.setDate(d.getDate() - 1)) dates.push(d.toLocaleDateString('en-CA'));
+      this.histDates = dates;
+    },
+    histVal(d, id) { const row = this.hist.grid[d]; const v = row ? row[id] : undefined; return (v === undefined || v === null) ? '' : v; },
+    async toggleHistBool(d, h) {
+      const on = !(this.histVal(d, h.id) == 1);
+      if (!this.hist.grid[d]) this.hist.grid[d] = {};
+      if (on) this.hist.grid[d][h.id] = 1; else delete this.hist.grid[d][h.id];
+      await this.api('PUT', '/api/entries', { habit_id: h.id, date: d, value: on ? 1 : null });
+      this.toast('Saved');
+      this.loadNeglected();
+    },
+    onHistNum(d, h, raw) {
+      if (!this.hist.grid[d]) this.hist.grid[d] = {};
+      const value = (raw === '' ) ? null : parseFloat(raw);
+      if (value !== null && isNaN(value)) return;
+      if (value === null) delete this.hist.grid[d][h.id]; else this.hist.grid[d][h.id] = value;
+      this.debounce('h' + d + h.id, () => this.api('PUT', '/api/entries', { habit_id: h.id, date: d, value }).then(() => { this.toast('Saved'); this.loadNeglected(); }), 700);
+    },
+    onHistNote(d, v) {
+      this.hist.notes[d] = v;
+      this.debounce('hn' + d, () => this.api('PUT', '/api/notes', { date: d, note: v }).then(() => this.toast('Saved')), 800);
+    },
+
+    // ---- INSIGHTS ----
+    openInsights() { if (!this.ins.habitId && this.allHabits.length) this.ins.habitId = this.allHabits[0].id; this.loadInsights(); },
+    insRange(days) { this.ins.days = days; this.loadInsights(); },
+    rangeDates() {
+      const end = new Date(); const start = new Date(); start.setDate(start.getDate() - (this.ins.days - 1));
+      return { start: start.toLocaleDateString('en-CA'), end: end.toLocaleDateString('en-CA') };
+    },
+    async loadInsights() {
+      if (!this.ins.habitId) return;
+      const { start, end } = this.rangeDates();
+      const data = await this.api('GET', `/api/insights/${this.ins.habitId}?start=${start}&end=${end}`);
+      this.ins.kind = data.kind; this.ins.summary = data.summary;
+      if (data.kind === 'numeric') {
+        let compare = null;
+        if (this.ins.compareId) compare = await this.api('GET', `/api/insights/${this.ins.compareId}?start=${start}&end=${end}`);
+        this.drawNumeric(data, compare);
+      } else {
+        this.ins.compareId = 0;
+        this.drawBoolean(data);
+      }
+    },
+    drawNumeric(data, compare) {
+      const labels = data.series.map(p => p.date);
+      const ds = [
+        { label: data.habit.name, data: data.series.map(p => p.value), borderColor: '#16a34a', backgroundColor: '#16a34a', tension: .25, pointRadius: 2 },
+        { label: '7-day avg', data: data.avg7.map(p => p.value), borderColor: '#0ea5e9', borderDash: [4,3], pointRadius: 0, tension: .3 },
+        { label: '30-day avg', data: data.avg30.map(p => p.value), borderColor: '#f59e0b', borderDash: [6,4], pointRadius: 0, tension: .3 },
+      ];
+      if (compare && compare.kind === 'numeric') {
+        // align compare values onto the primary date axis
+        const cmap = {}; compare.series.forEach(p => cmap[p.date] = p.value);
+        ds.push({ label: compare.habit.name, data: labels.map(d => cmap[d] ?? null), borderColor: '#a855f7', tension: .25, pointRadius: 2, yAxisID: 'y1' });
+      }
+      this.renderChart('line', labels, ds, !!compare);
+    },
+    drawBoolean(data) {
+      const labels = data.buckets.map(b => b.label);
+      const ds = [{ label: 'days done', data: data.buckets.map(b => b.done), backgroundColor: '#16a34a' },
+                  { label: 'days possible', data: data.buckets.map(b => b.total), backgroundColor: '#dcfce7' }];
+      this.renderChart('bar', labels, ds, false);
+    },
+    renderChart(type, labels, datasets, dualAxis) {
+      const ctx = document.getElementById('chart');
+      if (this.chart) this.chart.destroy();
+      const scales = { y: { beginAtZero: true } };
+      if (dualAxis) scales.y1 = { position: 'right', beginAtZero: true, grid: { drawOnChartArea: false } };
+      this.chart = new Chart(ctx, {
+        type, data: { labels, datasets },
+        options: { responsive: true, interaction: { mode: 'index', intersect: false },
+          plugins: { legend: { labels: { boxWidth: 12, font: { size: 11 } } } }, scales }
+      });
+    },
+
+    // ---- SETTINGS ----
+    async loadSettings() {
+      const s = await this.api('GET', '/api/settings');
+      this.settings.neglect_threshold_days = s.neglect_threshold_days ?? 7;
+      this.settings.fire_threshold_days = s.fire_threshold_days ?? 7;
+    },
+    async saveSettings() {
+      let n = parseInt(this.settings.neglect_threshold_days);
+      if (isNaN(n) || n < 1) n = 1;
+      this.settings.neglect_threshold_days = n;
+      let f = parseInt(this.settings.fire_threshold_days);
+      if (isNaN(f) || f < 1) f = 1;
+      this.settings.fire_threshold_days = f;
+      await this.api('PUT', '/api/settings', { neglect_threshold_days: n, fire_threshold_days: f });
+      this.toast('Saved');
+      if (this.tab === 'neglected') this.loadNeglected();
+    },
+
+    // ---- NEGLECTED ----
+    async loadNeglected() {
+      const data = await this.api('GET', '/api/neglected');
+      this.neglected = data.neglected;
+      this.settings.neglect_threshold_days = data.threshold_days;
+    },
+    neglectLabel(n) {
+      return n.last_done === null ? 'never done' : 'last done ' + this.shortDate(n.last_done);
+    },
+
+    // ---- STREAKS / FIRE ----
+    async loadStreaks() {
+      const data = await this.api('GET', '/api/streaks');
+      this.streaks = data.streaks;
+      this.settings.fire_threshold_days = data.fire_threshold_days;
+    },
+    isOnFire(id) {
+      return (this.streaks[id] || 0) >= this.settings.fire_threshold_days;
+    },
+
+    // ---- MANAGE ----
+    async addHabit() {
+      if (!this.form.name.trim()) { this.toast('Name required'); return; }
+      const body = { name: this.form.name.trim(), type: this.form.type };
+      if (this.form.type === 'numeric') { body.unit = this.form.unit; body.step = this.form.step || 1; }
+      await this.api('POST', '/api/habits', body);
+      this.form = { name: '', type: 'boolean', unit: '', step: 1 };
+      await this.loadHabits(); await this.loadDay();
+      this.toast('Habit added');
+    },
+    startEdit(h) { this.editId = h.id; this.edit = { name: h.name, unit: h.unit || '', step: h.step }; },
+    async saveEdit(h) {
+      const body = { name: this.edit.name };
+      if (h.type === 'numeric') { body.unit = this.edit.unit; body.step = this.edit.step || 1; }
+      await this.api('PATCH', '/api/habits/' + h.id, body);
+      this.editId = null; await this.loadHabits();
+      this.toast('Saved');
+    },
+    async toggleArchive(h) {
+      await this.api('PATCH', '/api/habits/' + h.id, { archived: !h.archived });
+      await this.loadHabits(); await this.loadDay();
+      this.loadNeglected();
+    },
+    async move(idx, dir) {
+      const j = idx + dir; if (j < 0 || j >= this.manageList.length) return;
+      const arr = this.manageList;
+      [arr[idx], arr[j]] = [arr[j], arr[idx]];
+      this.manageList = [...arr];
+      await this.api('POST', '/api/habits/reorder', { ordered_ids: arr.map(h => h.id) });
+      await this.loadHabits();
+    },
+    exportCsv() { window.__demoExportCsv(); },  /* DEMO: client-side CSV, no server */
+  };
+}
+</script>
+</body>
+</html>

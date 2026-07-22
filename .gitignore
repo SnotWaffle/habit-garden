@@ -1,0 +1,23 @@
+# Database (your habit data stays local)
+*.db
+*.sqlite
+*.sqlite3
+
+# Local config override (e.g. binding 0.0.0.0)
+habit-garden-config.local.json
+*.local.json
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+venv/
+.venv/
+
+# Logs
+*.log
+
+# macOS / editors
+.DS_Store
+.vscode/
+.idea/
