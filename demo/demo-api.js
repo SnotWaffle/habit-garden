@@ -460,7 +460,10 @@
   // ---- demo banner + reset button ----------------------------------------
   function injectDemoUI() {
     var bar = document.createElement('div');
-    bar.style.cssText = 'position:fixed;left:12px;bottom:12px;z-index:9999;display:flex;gap:8px;' +
+    // Float above the fixed bottom nav (≈72px tall) so it never covers the
+    // Today tab; keep clear of the safe-area inset on phones.
+    bar.style.cssText = 'position:fixed;left:12px;bottom:calc(72px + env(safe-area-inset-bottom) + 12px);' +
+      'z-index:9999;display:flex;gap:8px;max-width:calc(100vw - 24px);' +
       'align-items:center;font:500 12px/1.4 system-ui,sans-serif;background:rgba(20,20,20,.82);' +
       'color:#fff;padding:7px 11px;border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,.28);' +
       'backdrop-filter:blur(4px);';
