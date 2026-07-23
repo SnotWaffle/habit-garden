@@ -15,7 +15,8 @@
 <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.13.5/dist/cdn.min.js"></script>
 <style>
   /* Themes copied from wav-garden, mapped onto Habit Garden's variable names.
-     Forest is the default (:root); the rest activate via [data-theme]. */
+     Sun (light) is the default, applied before paint; Forest lives in :root
+     as the CSS base and the rest activate via [data-theme]. */
   :root {
     --bg: #091209;
     --card: #0f1a10;
@@ -249,8 +250,8 @@
 <script>
   /* Apply saved theme before paint to avoid a flash of the default theme. */
   (function () {
-    var t = localStorage.getItem('habit-garden-theme');
-    if (t && t !== 'forest') document.documentElement.dataset.theme = t;
+    var t = localStorage.getItem('habit-garden-theme') || 'light';
+    if (t !== 'forest') document.documentElement.dataset.theme = t;
   })();
 </script>
 </head>
@@ -602,7 +603,7 @@
 function app() {
   return {
     tab: 'today',
-    theme: localStorage.getItem('habit-garden-theme') || 'forest',
+    theme: localStorage.getItem('habit-garden-theme') || 'light',
     todayStr: new Date().toLocaleDateString('en-CA'),  // YYYY-MM-DD local
     day: new Date().toLocaleDateString('en-CA'),
     allHabits: [],
@@ -660,7 +661,7 @@ function app() {
     // ---- theme ----
     applyTheme(name) {
       const THEMES = ['forest', 'amber', 'ocean', 'dusk', 'rust', 'light', 'dark'];
-      if (!THEMES.includes(name)) name = 'forest';
+      if (!THEMES.includes(name)) name = 'light';
       this.theme = name;
       if (name === 'forest') delete document.documentElement.dataset.theme;
       else document.documentElement.dataset.theme = name;
